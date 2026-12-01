@@ -146,7 +146,7 @@
                 <!-- Dynamic Action Buttons Injected Here -->
             </div>
 
-            <button onclick="closeMobileTimerModal()" class="text-slate-400 text-xs font-bold uppercase tracking-wider hover:text-white">
+            <button id="mobile-close-btn" onclick="closeMobileTimerModal()" class="text-slate-400 text-xs font-bold uppercase tracking-wider hover:text-white">
                 <i class="fa-solid fa-xmark mr-1"></i> Close Personal Timer
             </button>
         </div>
@@ -518,6 +518,10 @@
                 }
             });
 
+            if (currentMobileEmpId) {
+                updateMobileTimerView();
+            }
+
             if (needsRender) renderCoffeeRoster();
         }
 
@@ -650,6 +654,7 @@
         }
 
         let currentMobileEmpId = null;
+        let isPersonalMobileView = false;
 
         function openMobileTimerModal(empId, empName) {
             currentMobileEmpId = empId;
@@ -672,10 +677,17 @@
 
             const empId = currentMobileEmpId;
             const record = coffeeBreaksMap[empId] || null;
-            const isRunning = !!activeTimersMap[empId];
+            const isRunning = !!activeTimersMap[empId] || (record && record.start_time_ms && !record.time_in);
             const isFinished = record && record.time_in;
 
-            const remSecs = timerSecondsMap[empId] !== undefined ? timerSecondsMap[empId] : 900;
+            let remSecs = 900;
+            if (record && record.start_time_ms && !record.time_in) {
+                const elapsedSecs = Math.floor((Date.now() - record.start_time_ms) / 1000);
+                remSecs = 900 - elapsedSecs;
+            } else if (timerSecondsMap[empId] !== undefined) {
+                remSecs = timerSecondsMap[empId];
+            }
+
             const mins = Math.floor(Math.abs(remSecs) / 60);
             const secs = Math.abs(remSecs) % 60;
             const timeDisplay = `${remSecs < 0 ? '-' : ''}${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
@@ -698,21 +710,45 @@
 
             const btnEl = document.getElementById('mobile-action-buttons');
             if (btnEl) {
-                if (!isRunning && !isFinished) {
-                    btnEl.innerHTML = `
-                        <button onclick="startBreakTimer('${empId}', '${record ? record.employee_name : ''}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
-                            <i class="fa-solid fa-play mr-2"></i> Start 15-Min Break
-                        </button>`;
-                } else if (isRunning) {
-                    btnEl.innerHTML = `
-                        <button onclick="stopBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-rose-500/30">
-                            <i class="fa-solid fa-stop mr-2"></i> Stop / Return from Break
-                        </button>`;
+                const emp = employeesList.find(e => (e.employee_no || e.id) === empId);
+                const empName = emp ? `${emp.first_name} ${emp.last_name || ''}`.trim() : (record ? record.employee_name : 'Personnel');
+
+                if (isPersonalMobileView) {
+                    // SECURE PERSONAL MOBILE VIEW: Only show "Start 15-Min Break" or "Counting Down" status box
+                    if (!isRunning && !isFinished) {
+                        btnEl.innerHTML = `
+                            <button onclick="startBreakTimer('${empId}', '${empName}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
+                                <i class="fa-solid fa-play mr-2"></i> Start 15-Min Break
+                            </button>`;
+                    } else if (isRunning) {
+                        btnEl.innerHTML = `
+                            <div class="w-full py-4 rounded-2xl bg-amber-500/20 border border-amber-500/40 text-amber-300 font-black text-xs uppercase tracking-widest animate-pulse flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-mug-hot"></i> Coffee Break Counting Down...
+                            </div>`;
+                    } else {
+                        btnEl.innerHTML = `
+                            <div class="w-full py-4 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-circle-check"></i> Break Recorded
+                            </div>`;
+                    }
                 } else {
-                    btnEl.innerHTML = `
-                        <button onclick="resetBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 font-bold text-xs uppercase tracking-wider">
-                            <i class="fa-solid fa-rotate-left mr-2"></i> Reset Timer
-                        </button>`;
+                    // STORE PORTAL VIEW: Show full Start, Stop/Return, and Reset controls
+                    if (!isRunning && !isFinished) {
+                        btnEl.innerHTML = `
+                            <button onclick="startBreakTimer('${empId}', '${empName}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
+                                <i class="fa-solid fa-play mr-2"></i> Start 15-Min Break
+                            </button>`;
+                    } else if (isRunning) {
+                        btnEl.innerHTML = `
+                            <button onclick="stopBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-rose-500/30">
+                                <i class="fa-solid fa-stop mr-2"></i> Stop / Return from Break
+                            </button>`;
+                    } else {
+                        btnEl.innerHTML = `
+                            <button onclick="resetBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 font-bold text-xs uppercase tracking-wider">
+                                <i class="fa-solid fa-rotate-left mr-2"></i> Reset Timer
+                            </button>`;
+                    }
                 }
             }
         }
@@ -723,6 +759,17 @@
             if (empParam && employeesList.length > 0) {
                 const emp = employeesList.find(e => (e.employee_no || e.id) === empParam || (e.first_name || '').toLowerCase() === empParam.toLowerCase());
                 if (emp) {
+                    isPersonalMobileView = true;
+
+                    // Hide main header and main roster in Personal Mobile Mode
+                    const headerEl = document.querySelector('header');
+                    const mainEl = document.querySelector('main');
+                    if (headerEl) headerEl.classList.add('hidden');
+                    if (mainEl) mainEl.classList.add('hidden');
+
+                    const closeBtn = document.getElementById('mobile-close-btn');
+                    if (closeBtn) closeBtn.classList.add('hidden');
+
                     openMobileTimerModal(emp.employee_no || emp.id, `${emp.first_name} ${emp.last_name || ''}`);
                 }
             }
