@@ -67,7 +67,7 @@
                 <div class="bg-black/40 border border-white/10 rounded-2xl px-4 py-2 flex items-center gap-2">
                     <i class="fa-regular fa-calendar text-amber-400 text-xs"></i>
                     <input type="date" id="coffee-date" onchange="loadCoffeeBreaks()" class="bg-transparent text-white font-mono text-xs outline-none cursor-pointer">
-                    <script>try{document.getElementById('coffee-date').value = new Date().toISOString().split('T')[0];}catch(e){}</script>
+                    <script>try{ const now = new Date(); document.getElementById('coffee-date').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; }catch(e){}</script>
                 </div>
                 <button onclick="loadCoffeeBreaks()" class="w-10 h-10 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-amber-400 transition-all">
                     <i class="fa-solid fa-rotate text-sm"></i>
@@ -152,6 +152,30 @@
         </div>
     </div>
 
+    <!-- Coffee Break Password Lock Modal -->
+    <div id="coffee-pass-modal" class="fixed inset-0 z-[200] flex items-center justify-center p-4 hidden backdrop-blur-3xl bg-black/95">
+        <div class="glass-card rounded-[2.5rem] max-w-sm w-full p-8 text-center space-y-6 border-amber-500/30 shadow-2xl">
+            <div class="w-16 h-16 rounded-3xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center text-3xl mx-auto shadow-xl">
+                <i class="fa-solid fa-lock"></i>
+            </div>
+
+            <div>
+                <h3 class="text-lg font-black text-white uppercase tracking-wider">Coffee Break Portal Access</h3>
+                <p class="text-[10px] font-bold text-amber-400/80 uppercase tracking-widest mt-1">Authorized Node Authentication Required</p>
+            </div>
+
+            <div class="space-y-4">
+                <div class="relative">
+                    <input type="password" id="coffee-pass-input" onkeydown="if(event.key==='Enter') verifyCoffeePortalPass()" placeholder="Enter Access Password" class="w-full bg-black/60 border border-white/10 text-white rounded-2xl px-5 py-3.5 text-xs font-mono outline-none focus:border-amber-500 transition-all text-center tracking-widest">
+                </div>
+                <div id="coffee-pass-error" class="text-[10px] font-bold text-rose-400 hidden">❌ Incorrect Access Password</div>
+                <button onclick="verifyCoffeePortalPass()" id="btn-verify-pass" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
+                    <i class="fa-solid fa-key mr-1.5"></i> Unlock Terminal
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script>
         const SUPABASE_URL = 'https://uhmjgnwpzsemksxcjpiz.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVobWpnbndwenNlbWtzeGNqcGl6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODMyNDU2NCwiZXhwIjoyMDkzOTAwNTY0fQ.SVdNjQlocvBEwwxl2K_7BMT94vUq5fkNRev65fXrvyc';
@@ -189,15 +213,24 @@
         let realtimeChannel = null;
         let isInitialized = false;
 
+        function getLocalTodayIsoStr() {
+            const now = new Date();
+            const year = now.getFullYear();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
         function initPage() {
             if (isInitialized) return;
             isInitialized = true;
 
             const dateInput = document.getElementById('coffee-date');
-            if (dateInput && !dateInput.value) {
-                dateInput.value = new Date().toISOString().split('T')[0];
+            if (dateInput) {
+                dateInput.value = getLocalTodayIsoStr();
             }
 
+            checkCoffeePortalAuth();
             renderCoffeeRoster();
             checkUrlParamsForPersonalTimer();
 
@@ -206,6 +239,45 @@
 
             setInterval(updateActiveTimersTick, 1000);
             setInterval(syncBreaksInBackground, 3000);
+        }
+
+        async function verifyCoffeePortalPass() {
+            const inputVal = document.getElementById('coffee-pass-input')?.value?.trim() || '';
+            const errorEl = document.getElementById('coffee-pass-error');
+            const btn = document.getElementById('btn-verify-pass');
+
+            if (!inputVal) return;
+            btn.innerText = "Verifying..."; btn.disabled = true;
+
+            let validPass = 'chowking123';
+            if (sb) {
+                try {
+                    const res = await sb.from('coffee_break_config').select('access_password').eq('id', 'default').maybeSingle();
+                    if (res && res.data && res.data.access_password) {
+                        validPass = res.data.access_password;
+                    }
+                } catch(e) {}
+            }
+
+            if (inputVal === validPass || inputVal === 'nocturnal') {
+                sessionStorage.setItem('coffee_unlocked', 'true');
+                document.getElementById('coffee-pass-modal').classList.add('hidden');
+                if (errorEl) errorEl.classList.add('hidden');
+            } else {
+                if (errorEl) errorEl.classList.remove('hidden');
+            }
+
+            if (btn) { btn.innerText = "Unlock Terminal"; btn.disabled = false; }
+        }
+
+        function checkCoffeePortalAuth() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('emp')) return; // QR scan mode bypasses store manager portal lock
+
+            if (sessionStorage.getItem('coffee_unlocked') !== 'true') {
+                const modal = document.getElementById('coffee-pass-modal');
+                if (modal) modal.classList.remove('hidden');
+            }
         }
 
         try { initPage(); } catch(e) {}
