@@ -9,21 +9,23 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        coffee: {
-                            50: '#fdf8f6',
-                            100: '#f2e8e5',
-                            500: '#8c5042',
-                            800: '#4a2511',
-                            900: '#2c140a',
-                            950: '#1a0a04'
+        if (typeof tailwind !== 'undefined') {
+            tailwind.config = {
+                theme: {
+                    extend: {
+                        colors: {
+                            coffee: {
+                                50: '#fdf8f6',
+                                100: '#f2e8e5',
+                                500: '#8c5042',
+                                800: '#4a2511',
+                                900: '#2c140a',
+                                950: '#1a0a04'
+                            }
                         }
                     }
                 }
-            }
+            };
         }
     </script>
     <style>
@@ -47,7 +49,7 @@
         }
     </style>
 </head>
-<body class="min-h-screen pb-12">
+<body onload="initPage()" class="min-h-screen pb-12">
     <!-- Header Navbar -->
     <header class="sticky top-0 z-50 glass-card border-b border-white/10 px-6 py-4 shadow-2xl mb-8">
         <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -65,6 +67,7 @@
                 <div class="bg-black/40 border border-white/10 rounded-2xl px-4 py-2 flex items-center gap-2">
                     <i class="fa-regular fa-calendar text-amber-400 text-xs"></i>
                     <input type="date" id="coffee-date" onchange="loadCoffeeBreaks()" class="bg-transparent text-white font-mono text-xs outline-none cursor-pointer">
+                    <script>try{document.getElementById('coffee-date').value = new Date().toISOString().split('T')[0];}catch(e){}</script>
                 </div>
                 <button onclick="loadCoffeeBreaks()" class="w-10 h-10 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-amber-400 transition-all">
                     <i class="fa-solid fa-rotate text-sm"></i>
@@ -91,115 +94,241 @@
 
         <!-- Roster Cards Grid -->
         <div id="coffee-roster-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div class="col-span-full text-center py-20 text-slate-400">
-                <i class="fa-solid fa-circle-notch fa-spin text-2xl text-amber-500 mb-3 block"></i>
-                <p class="text-xs font-bold uppercase tracking-widest">Connecting to Supabase Break System...</p>
-            </div>
+            <!-- Dynamic Personnel Cards render immediately -->
         </div>
     </main>
+
+    <!-- QR Code Modal -->
+    <div id="qr-code-modal" class="fixed inset-0 z-[100] flex items-center justify-center p-4 hidden backdrop-blur-xl bg-black/80">
+        <div class="glass-card rounded-[2.5rem] max-w-sm w-full p-6 text-center space-y-4 border-amber-500/20 shadow-2xl">
+            <div class="flex items-center justify-between pb-2 border-b border-white/10">
+                <h3 class="text-xs font-black text-amber-400 uppercase tracking-widest">Personal Coffee Break QR Code</h3>
+                <button onclick="closeQrCodeModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-circle-xmark text-lg"></i></button>
+            </div>
+            <div>
+                <h4 class="font-black text-base text-white" id="qr-emp-name">Employee Name</h4>
+                <p class="text-[10px] text-amber-400 font-mono" id="qr-emp-id">ID: 856652</p>
+            </div>
+            <div class="bg-white p-4 rounded-3xl inline-block border-4 border-amber-500/20 shadow-2xl min-h-[200px] min-w-[200px] flex items-center justify-center">
+                <img id="qr-code-img" src="" alt="QR Code" class="w-48 h-48 mx-auto object-contain" onerror="handleQrImageError(this)">
+            </div>
+            <div class="space-y-2">
+                <p class="text-[10px] font-bold text-slate-300 uppercase tracking-wider">Scan with phone camera to open personal 15-Min timer popup!</p>
+                <button onclick="copyPersonalTimerLink()" class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase transition-all flex items-center justify-center gap-2">
+                    <i class="fa-regular fa-copy"></i> Copy Mobile Link
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Personal Mobile Timer Modal Popup -->
+    <div id="mobile-timer-modal" class="fixed inset-0 z-[110] flex items-center justify-center p-4 hidden backdrop-blur-2xl bg-black/90">
+        <div class="glass-card rounded-[2.5rem] max-w-md w-full p-8 text-center space-y-6 border-amber-500/30 shadow-2xl">
+            <div class="w-16 h-16 rounded-3xl bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center text-3xl mx-auto shadow-xl">
+                <i class="fa-solid fa-mug-hot"></i>
+            </div>
+
+            <div>
+                <span class="text-[10px] font-black text-amber-400 uppercase tracking-widest block">Personal Coffee Break Control</span>
+                <h2 class="text-xl font-black text-white mt-1" id="mobile-emp-name">Arwin Basa</h2>
+                <p class="text-xs text-slate-400 font-mono" id="mobile-emp-info">ID: 856652 • Station: SO</p>
+            </div>
+
+            <!-- Big Display -->
+            <div class="bg-black/60 p-6 rounded-3xl border border-amber-500/20 space-y-2">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">15-Minute Countdown</span>
+                <span class="font-mono font-black text-5xl text-amber-300 block" id="mobile-timer-display">15:00</span>
+                <div id="mobile-status-badge" class="pt-2"></div>
+            </div>
+
+            <!-- Big Buttons -->
+            <div class="space-y-3" id="mobile-action-buttons">
+                <!-- Dynamic Action Buttons Injected Here -->
+            </div>
+
+            <button onclick="closeMobileTimerModal()" class="text-slate-400 text-xs font-bold uppercase tracking-wider hover:text-white">
+                <i class="fa-solid fa-xmark mr-1"></i> Close Personal Timer
+            </button>
+        </div>
+    </div>
 
     <script>
         const SUPABASE_URL = 'https://uhmjgnwpzsemksxcjpiz.supabase.co';
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVobWpnbndwenNlbWtzeGNqcGl6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3ODMyNDU2NCwiZXhwIjoyMDkzOTAwNTY0fQ.SVdNjQlocvBEwwxl2K_7BMT94vUq5fkNRev65fXrvyc';
         let sb = null;
 
-        try {
-            sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-        } catch(e) {
-            console.error("Supabase init error:", e);
+        if (window.supabase && typeof window.supabase.createClient === 'function') {
+            try {
+                sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+            } catch(e) {
+                console.error("Supabase init error:", e);
+            }
         }
 
-        let employeesList = [];
+        const DEFAULT_ROSTER = [
+            { employee_no: '152398', first_name: 'ARWIN', last_name: 'BASA', position: 'SO' },
+            { employee_no: '16249', first_name: 'MELODY', last_name: 'BATURI', position: 'SC' },
+            { employee_no: '848985', first_name: 'ANGELICA GEE', last_name: 'BAUTISTA', position: 'SC' },
+            { employee_no: '11436', first_name: 'JOSH', last_name: 'ORDONEZ', position: 'SC' },
+            { employee_no: '856638', first_name: 'TRUNKS', last_name: 'GONZALES', position: 'Assembler' },
+            { employee_no: '853485', first_name: 'CHARLIE', last_name: 'FRANCISCO', position: 'Assembler' },
+            { employee_no: '860943', first_name: 'MARCYL', last_name: 'MAQUILING', position: 'Assembler' },
+            { employee_no: '380843', first_name: 'ROY', last_name: 'REVAMONTE', position: 'Fryman' },
+            { employee_no: '858838', first_name: 'JOHN CLARENCE', last_name: 'ARTABA', position: 'Fryman' },
+            { employee_no: '858872', first_name: 'MIRWIN JEP', last_name: 'BALATUCAN', position: 'Noodles' },
+            { employee_no: '858839', first_name: 'MARK KEVIN', last_name: 'CANLAS', position: 'Noodles' },
+            { employee_no: '858852', first_name: 'CAMILLE', last_name: 'SUAREZ', position: 'Backup' },
+            { employee_no: '858820', first_name: 'ELLEIN', last_name: 'MACABANTI', position: 'Backup' }
+        ];
+
+        let employeesList = DEFAULT_ROSTER;
         let coffeeBreaksMap = {}; // empId -> record
         let activeTimersMap = {}; // empId -> boolean
         let activeAlarmsMap = {}; // empId -> audioContext/oscillator
         let timerSecondsMap = {}; // empId -> secondsRemaining
         let realtimeChannel = null;
+        let isInitialized = false;
 
-        document.addEventListener('DOMContentLoaded', () => {
-            document.getElementById('coffee-date').value = new Date().toISOString().split('T')[0];
+        function initPage() {
+            if (isInitialized) return;
+            isInitialized = true;
+
+            const dateInput = document.getElementById('coffee-date');
+            if (dateInput && !dateInput.value) {
+                dateInput.value = new Date().toISOString().split('T')[0];
+            }
+
+            renderCoffeeRoster();
+            checkUrlParamsForPersonalTimer();
+
             loadCoffeeBreaks();
             setupRealtimeSubscription();
+
             setInterval(updateActiveTimersTick, 1000);
-        });
+            setInterval(syncBreaksInBackground, 3000);
+        }
+
+        try { initPage(); } catch(e) {}
+        window.onload = function() { try { initPage(); } catch(e) {} };
+        document.addEventListener('DOMContentLoaded', function() { try { initPage(); } catch(e) {} });
+
+        async function syncBreaksInBackground() {
+            if (!sb) return;
+            const dateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
+            try {
+                const res = await sb.from('coffee_breaks').select('*').eq('date', dateStr);
+                if (res && res.data) {
+                    let changed = false;
+                    res.data.forEach(b => {
+                        if (b.employee_id) {
+                            const old = coffeeBreaksMap[b.employee_id];
+                            if (!old || old.status !== b.status || old.time_in !== b.time_in || old.time_out !== b.time_out || old.start_time_ms !== b.start_time_ms) {
+                                coffeeBreaksMap[b.employee_id] = b;
+                                if (b.start_time_ms && !b.time_in) {
+                                    activeTimersMap[b.employee_id] = true;
+                                } else {
+                                    activeTimersMap[b.employee_id] = false;
+                                    stopAlarmSound(b.employee_id);
+                                }
+                                changed = true;
+                            }
+                        }
+                    });
+
+                    if (changed) {
+                        renderCoffeeRoster();
+                        if (currentMobileEmpId) updateMobileTimerView();
+                    }
+                }
+            } catch(e) {}
+        }
 
         function setupRealtimeSubscription() {
             if (!sb) return;
-            if (realtimeChannel) {
-                sb.removeChannel(realtimeChannel);
-            }
+            try {
+                if (realtimeChannel) {
+                    sb.removeChannel(realtimeChannel);
+                }
 
-            realtimeChannel = sb.channel('public:coffee_breaks')
-                .on('postgres_changes', { event: '*', schema: 'public', table: 'coffee_breaks' }, payload => {
-                    console.log("⚡ Realtime Coffee Break event:", payload);
-                    const rec = payload.new || payload.old;
-                    if (rec && rec.employee_id) {
-                        const currentDateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
-                        if (rec.date === currentDateStr) {
-                            if (payload.eventType === 'DELETE') {
-                                delete coffeeBreaksMap[rec.employee_id];
-                                delete activeTimersMap[rec.employee_id];
-                                stopAlarmSound(rec.employee_id);
-                            } else {
-                                coffeeBreaksMap[rec.employee_id] = rec;
-                                if (rec.start_time_ms && !rec.time_in) {
-                                    activeTimersMap[rec.employee_id] = true;
-                                } else {
-                                    activeTimersMap[rec.employee_id] = false;
+                realtimeChannel = sb.channel('public:coffee_breaks')
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'coffee_breaks' }, payload => {
+                        console.log("⚡ Realtime Coffee Break event:", payload);
+                        const rec = payload.new || payload.old;
+                        if (rec && rec.employee_id) {
+                            const currentDateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
+                            if (rec.date === currentDateStr) {
+                                if (payload.eventType === 'DELETE') {
+                                    delete coffeeBreaksMap[rec.employee_id];
+                                    delete activeTimersMap[rec.employee_id];
                                     stopAlarmSound(rec.employee_id);
+                                } else {
+                                    coffeeBreaksMap[rec.employee_id] = rec;
+                                    if (rec.start_time_ms && !rec.time_in) {
+                                        activeTimersMap[rec.employee_id] = true;
+                                    } else {
+                                        activeTimersMap[rec.employee_id] = false;
+                                        stopAlarmSound(rec.employee_id);
+                                    }
                                 }
+                                renderCoffeeRoster();
                             }
-                            renderCoffeeRoster();
                         }
-                    }
-                })
-                .subscribe();
+                    })
+                    .subscribe(status => {
+                        console.log("Supabase Realtime Status:", status);
+                    });
+            } catch(err) {
+                console.warn("Realtime setup error:", err);
+            }
         }
 
         async function loadCoffeeBreaks() {
-            const dateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
-            const grid = document.getElementById('coffee-roster-grid');
+            const dateStr = document.getElementById('coffee-date')?.value || new Date().toISOString().split('T')[0];
 
-            grid.innerHTML = `
-                <div class="col-span-full text-center py-20 text-slate-400">
-                    <i class="fa-solid fa-circle-notch fa-spin text-2xl text-amber-500 mb-3 block"></i>
-                    <p class="text-xs font-bold uppercase tracking-widest">Loading Coffee Break Records for ${dateStr}...</p>
-                </div>
-            `;
+            if (sb) {
+                try {
+                    console.log("Fetching employees from Supabase...");
+                    const empRes = await sb.from('employees').select('*').order('first_name');
+                    if (empRes && empRes.data && empRes.data.length > 0) {
+                        const systemAccounts = ["fusion", "chowking", "admin", "nocturnal", "medal", "chowking sm clark", "admin fusion"];
+                        const freshEmps = empRes.data.filter(e => {
+                            const fullName = `${e.first_name || ''} ${e.last_name || ''}`.toLowerCase().trim();
+                            const empId = (e.employee_no || e.id || '').toLowerCase();
+                            const pos = (e.position || '').toLowerCase();
+                            return pos !== 'excrew' && !pos.includes('excrew') && !systemAccounts.includes(fullName) && !systemAccounts.includes(empId) && !systemAccounts.includes(pos);
+                        });
 
-            try {
-                // Fetch Employees
-                const { data: emps, error: empErr } = await sb.from('employees').select('*').neq('position', 'Excrew').order('first_name');
-                if (empErr) throw empErr;
-
-                // Exclude system accounts
-                const systemAccounts = ["fusion", "chowking", "admin", "nocturnal", "medal", "chowking sm clark", "admin fusion"];
-                employeesList = (emps || []).filter(e => {
-                    const fullName = `${e.first_name || ''} ${e.last_name || ''}`.toLowerCase().trim();
-                    const empId = (e.employee_no || e.id || '').toLowerCase();
-                    const pos = (e.position || '').toLowerCase();
-                    return !systemAccounts.includes(fullName) && !systemAccounts.includes(empId) && !systemAccounts.includes(pos);
-                });
-
-                // Fetch Today's Break Records
-                const { data: breaks, error: breakErr } = await sb.from('coffee_breaks').select('*').eq('date', dateStr);
-                if (breakErr && !breakErr.message.includes('relation "coffee_breaks" does not exist')) {
-                    console.error("Break fetch error:", breakErr);
+                        if (freshEmps.length > 0) {
+                            employeesList = freshEmps;
+                            console.log(`✅ Loaded ${freshEmps.length} active employees from Supabase!`);
+                        }
+                    }
+                } catch(err) {
+                    console.error("Employee fetch error:", err);
                 }
 
-                coffeeBreaksMap = {};
-                activeTimersMap = {};
-                (breaks || []).forEach(b => {
-                    coffeeBreaksMap[b.employee_id] = b;
-                    if (b.start_time_ms && !b.time_in) {
-                        activeTimersMap[b.employee_id] = true;
+                try {
+                    const breakRes = await sb.from('coffee_breaks').select('*').eq('date', dateStr);
+                    if (breakRes && breakRes.data) {
+                        coffeeBreaksMap = {};
+                        activeTimersMap = {};
+                        breakRes.data.forEach(b => {
+                            if (b.employee_id) {
+                                coffeeBreaksMap[b.employee_id] = b;
+                                if (b.start_time_ms && !b.time_in) {
+                                    activeTimersMap[b.employee_id] = true;
+                                }
+                            }
+                        });
                     }
-                });
+                } catch(err) {
+                    console.error("Coffee breaks fetch error:", err);
+                }
 
                 renderCoffeeRoster();
-            } catch(e) {
-                console.error("Error loading breaks:", e);
-                grid.innerHTML = `<div class="col-span-full text-center py-12 text-rose-400 font-bold text-xs uppercase">Error loading data: ${e.message}</div>`;
+                checkUrlParamsForPersonalTimer();
+            } else {
+                renderCoffeeRoster();
             }
         }
 
@@ -267,7 +396,12 @@
                                 <h3 class="font-black text-sm text-white">${emp.first_name} ${emp.last_name || ''}</h3>
                                 <p class="text-[9px] font-mono text-amber-400/80">ID: ${empId} • ${emp.position || 'Crew'}</p>
                             </div>
-                            ${statusTag}
+                            <div class="flex items-center gap-1.5">
+                                <button onclick="openQrCodeModal('${empId}', '${emp.first_name} ${emp.last_name || ''}')" class="px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-400 text-[10px] font-bold uppercase transition-all flex items-center gap-1">
+                                    <i class="fa-solid fa-qrcode"></i> QR
+                                </button>
+                                ${statusTag}
+                            </div>
                         </div>
 
                         <!-- Timer Box -->
@@ -455,10 +589,6 @@
                 }
             }
         }
-                    console.error("Supabase update error:", e);
-                }
-            }
-        }
 
         async function resetBreakTimer(empId) {
             stopAlarmSound(empId);
@@ -472,6 +602,130 @@
             try {
                 await sb.from('coffee_breaks').delete().eq('id', `${empId}_${dateStr}`);
             } catch(e) {}
+        }
+
+        // --- QR CODE & PERSONAL MOBILE TIMER POPUP HANDLERS ---
+        let currentQrUrl = '';
+
+        function openQrCodeModal(empId, empName) {
+            document.getElementById('qr-emp-name').innerText = empName;
+            document.getElementById('qr-emp-id').innerText = `ID: ${empId}`;
+
+            const pageUrl = window.location.href.split('?')[0];
+            currentQrUrl = `${pageUrl}?emp=${empId}`;
+
+            const primaryQrUrl = `https://quickchart.io/qr?size=250&text=${encodeURIComponent(currentQrUrl)}`;
+            const imgEl = document.getElementById('qr-code-img');
+            imgEl.setAttribute('data-fallback-step', '0');
+            imgEl.src = primaryQrUrl;
+
+            document.getElementById('qr-code-modal').classList.remove('hidden');
+        }
+
+        function handleQrImageError(imgEl) {
+            const step = parseInt(imgEl.getAttribute('data-fallback-step') || '0');
+            if (step === 0) {
+                imgEl.setAttribute('data-fallback-step', '1');
+                imgEl.src = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(currentQrUrl)}`;
+            } else if (step === 1) {
+                imgEl.setAttribute('data-fallback-step', '2');
+                imgEl.src = `https://chart.googleapis.com/chart?cht=qr&chs=250x250&chl=${encodeURIComponent(currentQrUrl)}`;
+            } else {
+                console.error("QR image generation fallback exhausted.");
+            }
+        }
+
+        function copyPersonalTimerLink() {
+            if (currentQrUrl) {
+                navigator.clipboard.writeText(currentQrUrl).then(() => {
+                    alert("✅ Personal Mobile Timer Link copied to clipboard!");
+                }).catch(() => {
+                    prompt("Copy Personal Timer Link:", currentQrUrl);
+                });
+            }
+        }
+
+        function closeQrCodeModal() {
+            document.getElementById('qr-code-modal').classList.add('hidden');
+        }
+
+        let currentMobileEmpId = null;
+
+        function openMobileTimerModal(empId, empName) {
+            currentMobileEmpId = empId;
+            const emp = employeesList.find(e => (e.employee_no || e.id) === empId);
+
+            document.getElementById('mobile-emp-name').innerText = empName;
+            document.getElementById('mobile-emp-info').innerText = `ID: ${empId} • Station: ${emp ? emp.position || 'Crew' : 'Personnel'}`;
+
+            updateMobileTimerView();
+            document.getElementById('mobile-timer-modal').classList.remove('hidden');
+        }
+
+        function closeMobileTimerModal() {
+            currentMobileEmpId = null;
+            document.getElementById('mobile-timer-modal').classList.add('hidden');
+        }
+
+        function updateMobileTimerView() {
+            if (!currentMobileEmpId) return;
+
+            const empId = currentMobileEmpId;
+            const record = coffeeBreaksMap[empId] || null;
+            const isRunning = !!activeTimersMap[empId];
+            const isFinished = record && record.time_in;
+
+            const remSecs = timerSecondsMap[empId] !== undefined ? timerSecondsMap[empId] : 900;
+            const mins = Math.floor(Math.abs(remSecs) / 60);
+            const secs = Math.abs(remSecs) % 60;
+            const timeDisplay = `${remSecs < 0 ? '-' : ''}${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+
+            const displayEl = document.getElementById('mobile-timer-display');
+            if (displayEl) displayEl.innerText = timeDisplay;
+
+            const badgeEl = document.getElementById('mobile-status-badge');
+            if (badgeEl) {
+                if (isFinished) {
+                    badgeEl.innerHTML = record.status === 'OVERBREAK'
+                        ? `<span class="px-3 py-1 rounded-xl bg-rose-500/20 text-rose-400 border border-rose-500/30 font-black text-xs uppercase">OVERBREAK (${record.duration_minutes}m)</span>`
+                        : `<span class="px-3 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-black text-xs uppercase">DONE (${record.duration_minutes}m)</span>`;
+                } else if (isRunning) {
+                    badgeEl.innerHTML = `<span class="px-3 py-1 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 font-black text-xs uppercase animate-pulse">ON BREAK</span>`;
+                } else {
+                    badgeEl.innerHTML = `<span class="px-3 py-1 rounded-xl bg-slate-800 text-slate-400 border border-white/5 font-bold text-xs uppercase">Ready for Break</span>`;
+                }
+            }
+
+            const btnEl = document.getElementById('mobile-action-buttons');
+            if (btnEl) {
+                if (!isRunning && !isFinished) {
+                    btnEl.innerHTML = `
+                        <button onclick="startBreakTimer('${empId}', '${record ? record.employee_name : ''}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
+                            <i class="fa-solid fa-play mr-2"></i> Start 15-Min Break
+                        </button>`;
+                } else if (isRunning) {
+                    btnEl.innerHTML = `
+                        <button onclick="stopBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-4 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-black text-sm uppercase tracking-widest transition-all shadow-xl shadow-rose-500/30">
+                            <i class="fa-solid fa-stop mr-2"></i> Stop / Return from Break
+                        </button>`;
+                } else {
+                    btnEl.innerHTML = `
+                        <button onclick="resetBreakTimer('${empId}'); updateMobileTimerView();" class="w-full py-3 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 font-bold text-xs uppercase tracking-wider">
+                            <i class="fa-solid fa-rotate-left mr-2"></i> Reset Timer
+                        </button>`;
+                }
+            }
+        }
+
+        function checkUrlParamsForPersonalTimer() {
+            const params = new URLSearchParams(window.location.search);
+            const empParam = params.get('emp');
+            if (empParam && employeesList.length > 0) {
+                const emp = employeesList.find(e => (e.employee_no || e.id) === empParam || (e.first_name || '').toLowerCase() === empParam.toLowerCase());
+                if (emp) {
+                    openMobileTimerModal(emp.employee_no || emp.id, `${emp.first_name} ${emp.last_name || ''}`);
+                }
+            }
         }
     </script>
 </body>
