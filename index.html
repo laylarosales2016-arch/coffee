@@ -111,15 +111,50 @@
 
         let employeesList = [];
         let coffeeBreaksMap = {}; // empId -> record
-        let activeTimersMap = {}; // empId -> intervalId
+        let activeTimersMap = {}; // empId -> boolean
         let activeAlarmsMap = {}; // empId -> audioContext/oscillator
         let timerSecondsMap = {}; // empId -> secondsRemaining
+        let realtimeChannel = null;
 
         document.addEventListener('DOMContentLoaded', () => {
             document.getElementById('coffee-date').value = new Date().toISOString().split('T')[0];
             loadCoffeeBreaks();
+            setupRealtimeSubscription();
             setInterval(updateActiveTimersTick, 1000);
         });
+
+        function setupRealtimeSubscription() {
+            if (!sb) return;
+            if (realtimeChannel) {
+                sb.removeChannel(realtimeChannel);
+            }
+
+            realtimeChannel = sb.channel('public:coffee_breaks')
+                .on('postgres_changes', { event: '*', schema: 'public', table: 'coffee_breaks' }, payload => {
+                    console.log("⚡ Realtime Coffee Break event:", payload);
+                    const rec = payload.new || payload.old;
+                    if (rec && rec.employee_id) {
+                        const currentDateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
+                        if (rec.date === currentDateStr) {
+                            if (payload.eventType === 'DELETE') {
+                                delete coffeeBreaksMap[rec.employee_id];
+                                delete activeTimersMap[rec.employee_id];
+                                stopAlarmSound(rec.employee_id);
+                            } else {
+                                coffeeBreaksMap[rec.employee_id] = rec;
+                                if (rec.start_time_ms && !rec.time_in) {
+                                    activeTimersMap[rec.employee_id] = true;
+                                } else {
+                                    activeTimersMap[rec.employee_id] = false;
+                                    stopAlarmSound(rec.employee_id);
+                                }
+                            }
+                            renderCoffeeRoster();
+                        }
+                    }
+                })
+                .subscribe();
+        }
 
         async function loadCoffeeBreaks() {
             const dateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
@@ -153,8 +188,12 @@
                 }
 
                 coffeeBreaksMap = {};
+                activeTimersMap = {};
                 (breaks || []).forEach(b => {
                     coffeeBreaksMap[b.employee_id] = b;
+                    if (b.start_time_ms && !b.time_in) {
+                        activeTimersMap[b.employee_id] = true;
+                    }
                 });
 
                 renderCoffeeRoster();
@@ -283,36 +322,36 @@
 
         async function startBreakTimer(empId, empName) {
             const dateStr = document.getElementById('coffee-date').value || new Date().toISOString().split('T')[0];
-            const now = new Date();
-            const timeOutStr = formatTime12(now);
+            const nowMs = Date.now();
+            const timeOutStr = formatTime12(new Date(nowMs));
 
-            // Record 15 MIN OUT in local state
             const record = {
                 id: `${empId}_${dateStr}`,
                 date: dateStr,
                 employee_id: empId,
                 employee_name: empName,
                 time_out: timeOutStr,
-                startTimeMs: now.getTime(),
+                start_time_ms: nowMs,
                 time_in: null,
                 duration_minutes: 0,
                 status: 'ON_BREAK'
             };
 
             coffeeBreaksMap[empId] = record;
-            timerSecondsMap[empId] = 900; // 15 mins = 900s
+            timerSecondsMap[empId] = 900;
             activeTimersMap[empId] = true;
 
             renderCoffeeRoster();
 
-            // Upsert to Supabase
             try {
                 await sb.from('coffee_breaks').upsert({
                     id: record.id,
                     date: dateStr,
                     employee_id: empId,
                     employee_name: empName,
-                    time_out: timeOutStr
+                    time_out: timeOutStr,
+                    start_time_ms: nowMs,
+                    status: 'ON_BREAK'
                 }, { onConflict: 'id' });
             } catch(e) {
                 console.error("Supabase upsert error:", e);
@@ -321,26 +360,26 @@
 
         function updateActiveTimersTick() {
             let needsRender = false;
-            Object.keys(activeTimersMap).forEach(empId => {
-                if (activeTimersMap[empId]) {
-                    const record = coffeeBreaksMap[empId];
-                    if (record && record.startTimeMs) {
-                        const elapsedSecs = Math.floor((Date.now() - record.startTimeMs) / 1000);
-                        const remSecs = 900 - elapsedSecs;
-                        timerSecondsMap[empId] = remSecs;
+            const nowMs = Date.now();
 
-                        const el = document.getElementById(`timer-text-${empId}`);
-                        if (el) {
-                            const mins = Math.floor(Math.abs(remSecs) / 60);
-                            const secs = Math.abs(remSecs) % 60;
-                            el.innerText = `${remSecs < 0 ? '-' : ''}${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
-                        }
+            Object.keys(coffeeBreaksMap).forEach(empId => {
+                const record = coffeeBreaksMap[empId];
+                if (record && record.start_time_ms && !record.time_in) {
+                    activeTimersMap[empId] = true;
+                    const elapsedSecs = Math.floor((nowMs - record.start_time_ms) / 1000);
+                    const remSecs = 900 - elapsedSecs;
+                    timerSecondsMap[empId] = remSecs;
 
-                        // Play Continuous Sound Alarm if <= 0 and alarm not started
-                        if (remSecs <= 0 && !activeAlarmsMap[empId]) {
-                            startContinuousAlarm(empId);
-                            needsRender = true;
-                        }
+                    const el = document.getElementById(`timer-text-${empId}`);
+                    if (el) {
+                        const mins = Math.floor(Math.abs(remSecs) / 60);
+                        const secs = Math.abs(remSecs) % 60;
+                        el.innerText = `${remSecs < 0 ? '-' : ''}${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`;
+                    }
+
+                    if (remSecs <= 0 && !activeAlarmsMap[empId]) {
+                        startContinuousAlarm(empId);
+                        needsRender = true;
                     }
                 }
             });
@@ -387,8 +426,10 @@
             const timeInStr = formatTime12(now);
 
             const record = coffeeBreaksMap[empId];
-            if (record && record.startTimeMs) {
-                const elapsedMins = Math.round((now.getTime() - record.startTimeMs) / 60000);
+            const startMs = (record && record.start_time_ms) ? record.start_time_ms : (record && record.startTimeMs ? record.startTimeMs : now.getTime());
+            const elapsedMins = Math.round((now.getTime() - startMs) / 60000);
+
+            if (record) {
                 record.time_in = timeInStr;
                 record.duration_minutes = elapsedMins;
                 // 15-minute break + 1-minute grace allowance = up to 16 minutes is DONE!
@@ -405,10 +446,15 @@
                         employee_name: record.employee_name,
                         time_out: record.time_out,
                         time_in: timeInStr,
+                        start_time_ms: startMs,
                         duration_minutes: elapsedMins,
                         status: record.status
                     }, { onConflict: 'id' });
                 } catch(e) {
+                    console.error("Supabase update error:", e);
+                }
+            }
+        }
                     console.error("Supabase update error:", e);
                 }
             }
