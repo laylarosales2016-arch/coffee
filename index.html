@@ -57,7 +57,7 @@
                 </div>
                 <div>
                     <h1 class="text-xl font-black text-white tracking-wider uppercase">Coffee Break Control</h1>
-                    <p class="text-[10px] font-bold text-amber-400/90 uppercase tracking-widest">15-Minute Timer & Compliance Monitor</p>
+                    <p class="text-[10px] font-bold text-amber-400/90 uppercase tracking-widest">15-Min Timer (1-Min Grace Allowance) & Compliance Monitor</p>
                 </div>
             </div>
 
@@ -391,7 +391,8 @@
                 const elapsedMins = Math.round((now.getTime() - record.startTimeMs) / 60000);
                 record.time_in = timeInStr;
                 record.duration_minutes = elapsedMins;
-                record.status = elapsedMins <= 15 ? 'DONE' : 'OVERBREAK';
+                // 15-minute break + 1-minute grace allowance = up to 16 minutes is DONE!
+                record.status = elapsedMins <= 16 ? 'DONE' : 'OVERBREAK';
 
                 renderCoffeeRoster();
 
