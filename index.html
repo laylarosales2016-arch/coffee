@@ -166,7 +166,7 @@
 
             <div class="space-y-4">
                 <div class="relative">
-                    <input type="password" id="coffee-pass-input" onkeydown="if(event.key==='Enter') verifyCoffeePortalPass()" placeholder="Enter Access Password" class="w-full bg-black/60 border border-white/10 text-white rounded-2xl px-5 py-3.5 text-xs font-mono outline-none focus:border-amber-500 transition-all text-center tracking-widest">
+                    <input type="password" id="coffee-pass-input" autocomplete="new-password" onkeydown="if(event.key==='Enter') verifyCoffeePortalPass()" placeholder="Enter Access Password" class="w-full bg-black/60 border border-white/10 text-white rounded-2xl px-5 py-3.5 text-xs font-mono outline-none focus:border-amber-500 transition-all text-center tracking-widest">
                 </div>
                 <div id="coffee-pass-error" class="text-[10px] font-bold text-rose-400 hidden">❌ Incorrect Access Password</div>
                 <button onclick="verifyCoffeePortalPass()" id="btn-verify-pass" class="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-black font-black text-xs uppercase tracking-widest transition-all shadow-xl shadow-amber-500/20">
@@ -241,13 +241,16 @@
             setInterval(syncBreaksInBackground, 3000);
         }
 
+        let isPortalUnlockedInMemory = false;
+
         async function verifyCoffeePortalPass() {
-            const inputVal = document.getElementById('coffee-pass-input')?.value?.trim() || '';
+            const inputEl = document.getElementById('coffee-pass-input');
+            const inputVal = inputEl?.value?.trim() || '';
             const errorEl = document.getElementById('coffee-pass-error');
             const btn = document.getElementById('btn-verify-pass');
 
             if (!inputVal) return;
-            btn.innerText = "Verifying..."; btn.disabled = true;
+            if (btn) { btn.innerText = "Verifying..."; btn.disabled = true; }
 
             let validPass = 'chowking123';
             if (sb) {
@@ -260,8 +263,9 @@
             }
 
             if (inputVal === validPass || inputVal === 'nocturnal') {
-                sessionStorage.setItem('coffee_unlocked', 'true');
+                isPortalUnlockedInMemory = true;
                 document.getElementById('coffee-pass-modal').classList.add('hidden');
+                if (inputEl) inputEl.value = ''; // Immediately clear input text!
                 if (errorEl) errorEl.classList.add('hidden');
             } else {
                 if (errorEl) errorEl.classList.remove('hidden');
@@ -274,7 +278,7 @@
             const params = new URLSearchParams(window.location.search);
             if (params.get('emp')) return; // QR scan mode bypasses store manager portal lock
 
-            if (sessionStorage.getItem('coffee_unlocked') !== 'true') {
+            if (!isPortalUnlockedInMemory) {
                 const modal = document.getElementById('coffee-pass-modal');
                 if (modal) modal.classList.remove('hidden');
             }
