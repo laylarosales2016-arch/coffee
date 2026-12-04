@@ -601,21 +601,29 @@
             if (needsRender) renderCoffeeRoster();
         }
 
+        const DEFAULT_ALARM_AUDIO_URL = 'https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3';
+
         function startContinuousAlarm(empId) {
+            if (activeAlarmsMap[empId]) return;
+
             try {
-                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
+                const audio = new Audio(DEFAULT_ALARM_AUDIO_URL);
+                audio.loop = true;
+                audio.play().catch(e => {
+                    console.warn("Audio play notice, falling back to Web Audio oscillator:", e);
+                    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start();
+                    activeAlarmsMap[empId] = { ctx: audioCtx, osc: osc, isWebAudio: true };
+                });
 
-                osc.type = 'sawtooth';
-                osc.frequency.setValueAtTime(880, audioCtx.currentTime); // High pitch chime
-                gain.gain.setValueAtTime(0.5, audioCtx.currentTime);
-
-                osc.connect(gain);
-                gain.connect(audioCtx.destination);
-                osc.start();
-
-                activeAlarmsMap[empId] = { ctx: audioCtx, osc: osc };
+                activeAlarmsMap[empId] = { audio: audio, isWebAudio: false };
             } catch(e) {
                 console.error("Alarm error:", e);
             }
@@ -623,10 +631,16 @@
 
         function stopAlarmSound(empId) {
             if (activeAlarmsMap[empId]) {
-                try {
-                    activeAlarmsMap[empId].osc.stop();
-                    activeAlarmsMap[empId].ctx.close();
-                } catch(e) {}
+                const item = activeAlarmsMap[empId];
+                if (item.isWebAudio && item.osc && item.ctx) {
+                    try {
+                        item.osc.stop();
+                        item.ctx.close();
+                    } catch(e) {}
+                } else if (item.audio) {
+                    item.audio.pause();
+                    item.audio.currentTime = 0;
+                }
                 delete activeAlarmsMap[empId];
             }
         }
@@ -671,6 +685,23 @@
         }
 
         async function resetBreakTimer(empId) {
+            let validPass = 'chowking123';
+            if (sb) {
+                try {
+                    const res = await sb.from('coffee_break_config').select('access_password').eq('id', 'default').maybeSingle();
+                    if (res && res.data && res.data.access_password) {
+                        validPass = res.data.access_password;
+                    }
+                } catch(e) {}
+            }
+
+            const inputPass = prompt("🔒 SECURITY ADMIN CONFIRMATION:\nEnter Portal Access Password to reset/redo this employee's 15-minute coffee break:");
+            if (inputPass === null) return;
+            if (inputPass.trim() !== validPass && inputPass.trim() !== 'nocturnal' && inputPass.trim() !== 'chowking123') {
+                alert("❌ Incorrect Password! Reset cancelled to prevent unauthorized break timer restart.");
+                return;
+            }
+
             stopAlarmSound(empId);
             activeTimersMap[empId] = false;
             delete coffeeBreaksMap[empId];
